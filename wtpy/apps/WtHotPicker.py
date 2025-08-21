@@ -271,7 +271,7 @@ class WtCacheMonExchg(WtCacheMon):
             if int(item.month[0]) < 5:
                 item.month = "2" + item.month
             else:
-                item.month = "1" + item.month
+                item.month = "2" + item.month
 
             dataitems[item.code] = item
         # print(dataitems)
@@ -480,10 +480,17 @@ class WtCacheMonSS(WtCacheMon):
             day.hold = float(items[10])
             day.month = day.code[len(day.pid):]
             if len(day.month) == 3:
-                if day.month[0] >= '0' and day.month[0] <= '5':
-                    day.month = "2" + day.month
+                yr2 = (curDT.year % 100) // 10
+                yr1 = curDT.year % 1000
+                if day.month[0] >= str(yr1):
+                    prefix = str(yr2)
                 else:
-                    day.month = "1" + day.month
+                    prefix = str(yr2+1)
+                day.month = prefix + day.month
+                # if day.month[0] >= '0' and day.month[0] <= '5':
+                #     day.month = "2" + day.month
+                # else:
+                #     day.month = "1" + day.month
             cacheItem[exchg][day.code] = day
 
     def get_cache(self, exchg, curDT:datetime):
