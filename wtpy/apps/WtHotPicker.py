@@ -265,13 +265,14 @@ class WtCacheMonExchg(WtCacheMon):
                 item.hold = int(hold.replace(",",""))
 
             item.month = item.code[len(item.pid):]
-            # 这个逻辑是有点问题的，但是没好的办法
-            # 因为郑商所只有3位数字，必须自动补全，不然后面处理会有问题
-            # By Wesley @ 2021.12.15
-            if int(item.month[0]) < 5:
-                item.month = "2" + item.month
+
+            yr2 = (curDT.year % 100) // 10
+            yr1 = curDT.year % 1000
+            if int(item.month[0]) >= yr1:
+                prefix = str(yr2)
             else:
-                item.month = "2" + item.month
+                prefix = str(yr2+1)
+            item.month = prefix + item.month
 
             dataitems[item.code] = item
         # print(dataitems)
