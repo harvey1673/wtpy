@@ -153,7 +153,7 @@ class WtCacheMonExchg(WtCacheMon):
             pid = day.getElementsByTagName(
                 "productid")[0].firstChild.data.strip()
 
-            if pid not in ["IF","IH","IC","T",'TF','TS']:
+            if pid not in ["IF", "IH", "IC", "IM", "T", 'TF', 'TS', 'TL']:
                 continue
 
             item = DayData()
