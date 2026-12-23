@@ -6,6 +6,7 @@ Python下的demo主要演示不同环境下不同组件的使用<br>
 + cta_fut           期货CTA实盘demo，配置的是SIMNOW通道 √
 + cta_fut_bt        期货回测demo √
 + cta_fut_rl        强化学习训练demo √
++ cta_ib            IB执行桥接demo（外接执行器，metadata隔离）
 + cta_optimizer     CTA策略优化器demo √
 + cta_step_by_step  CTA策略开箱即用demo，by安东尼Q不了
 + cta_stk           股票CTA实盘demo，配置的是XTP的仿真通道 √
@@ -13,6 +14,7 @@ Python下的demo主要演示不同环境下不同组件的使用<br>
 + ctp_loader        合约加载器demo √
 + datakit_allday    全天候数据组件demo 
 + datakit_fut       期货数据组件demo √
++ datakit_ib        IB数据接入demo（外接行情解析器，metadata隔离）
 + datakit_stk       股票数据组件demo √
 + hft_fut           期货高频实盘demo √
 + hft_fut_bt        期货高频回测demo √

@@ -307,7 +307,9 @@ class WtCacheMonExchg(WtCacheMon):
             "粳米":"rr",
             "苯乙烯":"eb",
             "液化石油气":"pg",
-            "生猪":"lh"
+            "生猪":"lh",
+            "原木": "lg",
+            "纯苯": "bz",
         }
 
         url = 'http://www.dce.com.cn/publicweb/quotesdata/dayQuotesCh.html'
@@ -605,7 +607,7 @@ class WtMailNotifier:
 
         try:
             #smtpObj.ehlo()
-            smtpObj.starttls()
+            #smtpObj.starttls()
             smtpObj.login(self.user, self.pwd) 
             logging.info("%s 登录成功 %s:%d", self.user, self.mail_host, self.mail_port)
         except smtplib.SMTPException as ex:
@@ -614,7 +616,7 @@ class WtMailNotifier:
         msg_mp['To'] = ';'.join(receivers)    # 接收者
         try:
             smtpObj.sendmail(sender, receivers, msg_mp.as_string())
-            logging.info("邮件发送失败，收件人: %s", ';'.join(receivers))
+            logging.info("邮件发送给收件人: %s", ';'.join(receivers))
         except smtplib.SMTPException as ex:
             logging.error("邮件发送失败，收件人：{}, {}".format(';'.join(receivers), ex))
 
