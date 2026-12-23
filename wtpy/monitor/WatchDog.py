@@ -90,6 +90,7 @@ class AppInfo(EventSink):
         self._ticks = 0
         self._state = AppState.AS_NotRunning
         self._procid = None
+        self._process = None
         self._sink = sink
         self._mem = 0
 
@@ -101,6 +102,7 @@ class AppInfo(EventSink):
     def applyConf(self, appConf:dict):
         self._lock.acquire()
         self.__info__ = appConf
+        self._cmd_line = None
         self._check_span = appConf["span"]
         self._guard = appConf["guard"]
         old_mqurl = self._mq_url
@@ -134,6 +136,20 @@ class AppInfo(EventSink):
             self._cmd_line = (self.__info__["path"] + " " + fullPath) if fullPath != "" else self.__info__["path"]
         return self._cmd_line
 
+    def _matches_process(self, process) -> bool:
+        # Keep argv boundaries and argument case; only normalize filesystem paths.
+        if not process.is_running():
+            return False
+        cmdLine = process.cmdline()
+        args = self.__info__["param"].split(" ") if self.__info__["param"] != "" else []
+        if not cmdLine or cmdLine[1:] != args:
+            return False
+        expectedPath = os.path.normcase(os.path.realpath(self.__info__["path"]))
+        actualPath = os.path.normcase(os.path.realpath(cmdLine[0]))
+        expectedFolder = os.path.normcase(os.path.realpath(self.__info__["folder"]))
+        actualFolder = os.path.normcase(os.path.realpath(process.cwd()))
+        return expectedPath == actualPath and expectedFolder == actualFolder
+
     def is_running(self, pids) -> bool:
         if self._state == AppState.AS_Closing:
             return True
@@ -141,39 +157,41 @@ class AppInfo(EventSink):
         if self._state == AppState.AS_Closed:
             return False
             
-        bNeedCheck = (self._procid is None) or (not psutil.pid_exists(self._procid))
-        if bNeedCheck:
-            for pid in pids:
-                try:
-                    pInfo = psutil.Process(pid)
-                    cmdLine = pInfo.cmdline()
-                    if len(cmdLine) == 0:
-                        continue
-                    # print(cmdLine)
-                    cmdLine = ' '.join(cmdLine)
-                    if self.cmd_line.upper() == cmdLine.upper():
-                        self._procid = pid
-                        self._mem = pInfo.memory_info().rss
-                        self.__logger__.info("应用%s挂载成功，进程ID: %d" % (self._id, self._procid))
-     
-                        if self._mq_url != '':
-                            # 如果事件接收器为空或者url发生了改变，则需要重新创建
-                            bNeedCreate = self._evt_receiver is None or self._evt_receiver.url != self._mq_url
-                            if bNeedCreate:
-                                if self._evt_receiver is not None:
-                                    self._evt_receiver.release()
-                                self._evt_receiver = EventReceiver(url=self._mq_url, logger=self.__logger__, sink=self)
-                                self._evt_receiver.run()
-                                self.__logger__.info("应用%s开始接收%s的通知信息" % (self._id, self._mq_url))
-                        return True
-                except:
-                    pass
-            return False
-        else:
-            pInfo = psutil.Process(self._procid)
-            self._mem = pInfo.memory_info().rss
+        process = self._process
+        if process is not None:
+            try:
+                if process.pid == self._procid and self._matches_process(process):
+                    self._mem = process.memory_info().rss
+                    return True
+            except psutil.Error:
+                pass
 
-        return True
+        self._process = None
+        self._procid = None
+        self._mem = 0
+        for pid in pids:
+            try:
+                pInfo = psutil.Process(pid)
+                if self._matches_process(pInfo):
+                    memory = pInfo.memory_info().rss
+                    self._process = pInfo
+                    self._procid = pid
+                    self._mem = memory
+                    self.__logger__.info("应用%s挂载成功，进程ID: %d" % (self._id, self._procid))
+
+                    if self._mq_url != '':
+                        # 如果事件接收器为空或者url发生了改变，则需要重新创建
+                        bNeedCreate = self._evt_receiver is None or self._evt_receiver.url != self._mq_url
+                        if bNeedCreate:
+                            if self._evt_receiver is not None:
+                                self._evt_receiver.release()
+                            self._evt_receiver = EventReceiver(url=self._mq_url, logger=self.__logger__, sink=self)
+                            self._evt_receiver.run()
+                            self.__logger__.info("应用%s开始接收%s的通知信息" % (self._id, self._mq_url))
+                    return True
+            except psutil.Error:
+                pass
+        return False
 
     def run(self):
         if self._state == AppState.AS_Running:
@@ -198,11 +216,17 @@ class AppInfo(EventSink):
             else:
                 self._procid = subprocess.Popen(args, 
                                 cwd=self.__info__["folder"]).pid
+            self._process = psutil.Process(self._procid)
             
             self._cmd_line = (self.__info__["path"] + " " + self.__info__["param"]) if self.__info__["param"] != "" else self.__info__["path"]
             self.__logger__.info(f"cmdline: {self._cmd_line}, cwd:{self.__info__['folder']}")
-        except:
+        except (OSError, psutil.Error):
+            self._process = None
+            self._procid = None
+            self._mem = 0
+            self._state = AppState.AS_NotRunning
             self.__logger__.info("应用%s启动异常" % (self._id))
+            return
 
         self._state = AppState.AS_Running
 
@@ -212,27 +236,39 @@ class AppInfo(EventSink):
 
     def stop(self):
         if self._state != AppState.AS_Running:
-            return
+            return False
 
+        process = self._process
         self._state = AppState.AS_Closing
         try:
-            if isWindows():
-                os.system("taskkill /f /pid " + str(self._procid))
-            else:
-                os.system("kill -9 " + str(self._procid))
-        except SystemError as e:
-            self.__logger__.error("关闭异常: {}" % (e))
+            if process is None or process.pid != self._procid or not self._matches_process(process):
+                self.__logger__.error("应用%s进程身份不匹配，取消停止" % (self._id))
+                self._state = AppState.AS_NotRunning
+                self._process = None
+                self._procid = None
+                self._mem = 0
+                return False
+            # psutil checks the retained process identity again before killing it.
+            process.kill()
+        except psutil.NoSuchProcess:
             pass
+        except psutil.Error as e:
+            self.__logger__.error("关闭异常: %s" % (e))
+            self._state = AppState.AS_Running
+            return False
 
         self._state = AppState.AS_Closed
         self.__logger__.info("应用%s的已停止，进程ID: %d" % (self._id, self._procid))
+        self._process = None
+        self._procid = None
+        self._mem = 0
         if self._sink is not None:
             self._sink.on_stop(self._id, False)
-        self._procid = None
+        return True
 
     def restart(self):
-        if self._procid is not None:
-            self.stop()
+        if self._procid is not None and self.stop() is False:
+            return
         
         self.run()
 
